@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Qimen Dunjia · Lost Item Retrieval</title>
+    <!-- Professional Chinese Lunar Calendar Library -->
+    <script src="https://cdn.jsdelivr.net/npm/lunar-javascript/lunar.js"></script>
+    <style>
+        :root {
+            --bg: #0d1117;
+            --panel: #161b22;
+            --border: #30363d;
+            --text: #c9d1d9;
+            --gold: #f2cc60;
+            --blue: #58a6ff;
+            --red: #f85149;
+            --green: #3fb950;
+            --purple: #bc8cff;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0; padding: 20px;
+            display: flex; justify-content: center;
+        }
+        .container { width: 100%; max-width: 650px; }
+        h2 { text-align: center; color: var(--gold); margin-bottom: 4px; letter-spacing: 1px; }
+        .subtitle { text-align: center; font-size: 13px; color: var(--blue); margin-bottom: 20px; }
+        .card {
+            background-color: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px; padding: 20px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+        }
+        .input-group { display: flex; gap: 10px; margin-bottom: 15px; }
+        input[type="datetime-local"] {
+            flex: 1; padding: 10px; border-radius: 6px;
+            border: 1px solid var(--border);
+            background: #21262d; color: #fff; font-size: 14px;
+        }
+        button {
+            padding: 10px 20px; border: none; border-radius: 6px;
+            background-color: var(--gold); color: #0d1117;
+            font-weight: bold; cursor: pointer;
+            transition: opacity 0.2s;
+        }
+        button:hover { opacity: 0.9; }
+        .pan-header {
+            display: flex; justify-content: space-between;
+            font-size: 13px; padding-bottom: 10px; margin-bottom: 15px;
+            border-bottom: 1px dashed var(--border);
+        }
+        /* Nine Palaces Grid */
+        .qimen-grid {
+            display: grid; grid-template-columns: repeat(3, 1fr);
+            gap: 8px; margin-bottom: 20px;
+        }
+        .palace {
+            background: #21262d; border: 1px solid var(--border);
+            border-radius: 8px; padding: 8px; min-height: 95px;
+            display: flex; flex-direction: column; justify-content: space-between;
+            position: relative;
+        }
+        .palace.highlight { border: 1px solid var(--gold); background: #283344; }
+        .palace-title { font-size: 11px; color: #8b949e; display: flex; justify-content: space-between; }
+        .palace-body {
+            font-size: 12px; display: flex; flex-direction: column;
+            gap: 2px; font-weight: bold; margin: 4px 0;
+        }
+        .palace-footer { font-size: 11px; display: flex; justify-content: space-between; color: #8b949e; }
+        .kong-badge { position: absolute; top: 3px; right: 3px; background: #6e7681; color: #fff; font-size: 9px; padding: 1px 4px; border-radius: 3px; }
+        .tag-shen { color: var(--purple); }
+        .tag-xing { color: var(--blue); }
+        .tag-men { color: var(--green); }
+        .tag-item { background: var(--red); color: white; padding: 1px 4px; border-radius: 3px; font-size: 9px; }
+        .tag-user { background: var(--blue); color: white; padding: 1px 4px; border-radius: 3px; font-size: 9px; }
+        
+        /* Analysis Results */
+        .result-box { display: flex; flex-direction: column; gap: 10px; }
+        .result-item {
+            display: flex; border-left: 4px solid var(--gold);
+            background: rgba(242, 204, 96, 0.08);
+            padding: 10px 14px; border-radius: 0 8px 8px 0;
+        }
+        .result-label { width: 140px; font-weight: bold; color: var(--gold); font-size: 13px; }
+        .result-value { flex: 1; line-height: 1.5; font-size: 13px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Qimen Dunjia · Lost Item Finder</h2>
+    <div class="subtitle">Classical Rotating Plate (Zhuanpan) · Chaibu System</div>
+
+    <div class="card">
+        <div class="input-group">
+            <input type="datetime-local" id="timeInput">
+            <button onclick="calculateQimen()">Cast Chart</button>
+        </div>
+
+        <div id="resultArea" style="display: none;">
+            <div class="pan-header" id="panHeader"></div>
+            <div class="qimen-grid" id="gridContainer"></div>
+
+            <h3 style="color: var(--gold); margin-top: 20px; margin-bottom: 12px;">【Divination Findings】</h3>
+            <div class="result-box" id="analysisResult"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Clockwise Ring Orbit: Kan 1 -> Gen 8 -> Zhen 3 -> Xun 4 -> Li 9 -> Kun 2 -> Dui 7 -> Qian 6
+    const RING = [1, 8, 3, 4, 9, 2, 7, 6];
+    
+    // Display Layout (South at Top, North at Bottom: 4,9,2 / 3,5,7 / 8,1,6)
+    const DISPLAY_GRID = [4, 9, 2, 3, 5, 7, 8, 1, 6];
+
+    const PALACES = {
+        1: { name: 'Kan 1 (坎)', dir: 'North', wx: 'Water', star: 'Tianpeng', gate: 'Rest (休)' },
+        8: { name: 'Gen 8 (艮)', dir: 'Northeast', wx: 'Earth', star: 'Tianren', gate: 'Life (生)' },
+        3: { name: 'Zhen 3 (震)', dir: 'East', wx: 'Wood', star: 'Tianchong', gate: 'Harm (伤)' },
+        4: { name: 'Xun 4 (巽)', dir: 'Southeast', wx: 'Wood', star: 'Tianfu', gate: 'Hidden (杜)' },
+        9: { name: 'Li 9 (离)', dir: 'South', wx: 'Fire', star: 'Tianying', gate: 'Scenery (景)' },
+        2: { name: 'Kun 2 (坤)', dir: 'Southwest', wx: 'Earth', star: 'Tianrui', gate: 'Death (死)' },
+        7: { name: 'Dui 7 (兑)', dir: 'West', wx: 'Metal', star: 'Tianzhu', gate: 'Fear (惊)' },
+        6: { name: 'Qian 6 (乾)', dir: 'Northwest', wx: 'Metal', star: 'Tianxin', gate: 'Open (开)' },
+        5: { name: 'Center 5 (中)', dir: 'Center', wx: 'Earth', star: 'Tianqin', gate: 'Death (死)' }
+    };
+
+    // 24 Solar Terms Chaibu Chart [Upper, Middle, Lower]
+    const JU_TABLE = {
+        '冬至': [1,7,4], '小寒': [2,8,5], '大寒': [3,9,6], '立春': [8,5,2],
+        '雨水': [9,6,3], '惊蛰': [1,7,4], '春分': [3,9,6], '清明': [4,1,7],
+        '谷雨': [5,2,8], '立夏': [4,1,7], '小满': [5,2,8], '芒种': [6,3,9],
+        '夏至': [9,3,6], '小暑': [8,2,5], '大暑': [7,1,4], '立秋': [2,5,8],
+        '处暑': [1,4,7], '白露': [9,3,6], '秋分': [7,1,4], '寒露': [6,9,3],
+        '霜降': [5,8,2], '立冬': [6,9,3], '小雪': [5,8,2], '大雪': [4,7,1]
+    };
+
+    const YANG_TERMS = ['冬至','小寒','大寒','立春','雨水','惊蛰','春分','清明','谷雨','立夏','小满','芒种'];
+    const QI_YI = ['Wu(戊)','Ji(己)','Geng(庚)','Xin(辛)','Ren(壬)','Gui(癸)','Ding(丁)','Bing(丙)','Yi(乙)'];
+    const RING_GODS = ['Chief (值符)', 'Serpent (螣蛇)', 'Moon (太阴)', 'Harmony (六合)', 'Tiger (白虎)', 'Tortoise (玄武)', 'Earth (九地)', 'Heaven (九天)'];
+
+    window.onload = function() {
+        const now = new Date();
+        now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+        document.getElementById('timeInput').value = now.toISOString().slice(0,16);
+        calculateQimen();
+    };
+
+    function getFutouYuan(dayGz) {
+        const GAN = ["甲","乙","丙","丁","戊","己","庚","辛","壬","癸"];
+        const ZHI = ["子","丑","寅","卯","辰","巳","午","未","申","酉","戌","亥"];
+        let gIdx = GAN.indexOf(dayGz.charAt(0));
+        let zIdx = ZHI.indexOf(dayGz.charAt(1));
+        let diff = (gIdx >= 5) ? (gIdx - 5) : gIdx;
+        let futouZhi = ZHI[(zIdx - diff + 12) % 12];
+
+        if (['子','午','卯','酉'].includes(futouZhi)) return 0; // Upper
+        if (['寅','申','巳','亥'].includes(futouZhi)) return 1; // Middle
+        return 2; // Lower
+    }
+
+    function calculateQimen() {
+        const val = document.getElementById('timeInput').value;
+        if (!val) return;
+        const date = new Date(val);
+
+        const solar = Solar.fromDate(date);
+        const lunar = solar.getLunar();
+        const gzYear = lunar.getYearInGanZhi();
+        const gzMonth = lunar.getMonthInGanZhi();
+        const gzDay = lunar.getDayInGanZhi();
+        const gzHour = lunar.getTimeInGanZhi();
+        const jieqi = lunar.getPrevJieQi().getName();
+
+        // 1. Determine Dun & Ju Number
+        const isYang = YANG_TERMS.includes(jieqi);
+        const yuan = getFutouYuan(gzDay);
+        const juNum = JU_TABLE[jieqi] ? JU_TABLE[jieqi][yuan] : 1;
+
+        // 2. Earth Plate (Di Pan)
+        let dipan = {};
+        for (let i = 0; i < 9; i++) {
+            let p = isYang ? ((juNum - 1 + i) % 9 + 1) : ((juNum - 1 - i + 18) % 9 + 1);
+            dipan[p] = QI_YI[i];
+        }
+
+        // 3. Find Xun Leader (Xun Shou)
+        const xunList = [
+            { head: '甲子', gan: 'Wu(戊)' }, { head: '甲戌', gan: 'Ji(己)' },
+            { head: '甲申', gan: 'Geng(庚)' }, { head: '甲午', gan: 'Xin(辛)' },
+            { head: '甲辰', gan: 'Ren(壬)' }, { head: '甲寅', gan: 'Gui(癸)' }
+        ];
+        const GAN = ["甲","乙","丙","丁","戊","己","庚","辛","壬","癸"];
+        const ZHI = ["子","丑","寅","卯","辰","巳","午","未","申","酉","戌","亥"];
+        let hGIdx = GAN.indexOf(gzHour.charAt(0));
+        let hZIdx = ZHI.indexOf(gzHour.charAt(1));
+        let xunDiff = (hZIdx - hGIdx + 12) % 12;
+        let xunObj = xunList.find(x => ZHI.indexOf(x.head.charAt(1)) === xunDiff) || xunList[0];
+        
+        let xunGan = xunObj.gan;
+        let xunPalace = 1;
+        for (let p in dipan) {
+            if (dipan[p] === xunGan) { xunPalace = parseInt(p); break; }
+        }
+
+        // 4. Heaven Plate Rotation
+        let hourGan = gzHour.charAt(0);
+        let hourGanFull = (hourGan === '甲') ? xunGan : QI_YI.find(g => g.includes(hourGan));
+        let targetPalace = 1;
+        for (let p in dipan) {
+            if (dipan[p] === hourGanFull) { targetPalace = parseInt(p); break; }
+        }
+        if (targetPalace === 5) targetPalace = 2; // Central palace attaches to Kun 2
+
+        let starOrigRingIdx = RING.indexOf(xunPalace === 5 ? 2 : xunPalace);
+        let starDestRingIdx = RING.indexOf(targetPalace);
+        let starStep = (starDestRingIdx - starOrigRingIdx + 8) % 8;
+
+        let starMap = {};
+        let tianpan = {};
+
+        for (let i = 0; i < 8; i++) {
+            let currP = RING[(i + starStep) % 8];
+            let origP = RING[i];
+            let sName = PALACES[origP].star;
+            if (origP === 2) sName = 'Qin/Rui';
+            starMap[currP] = sName;
+            tianpan[currP] = dipan[origP];
+            if (origP === 2) tianpan[currP] += ' ' + dipan[5];
+        }
+        starMap[5] = ''; tianpan[5] = dipan[5];
+
+        // 5. Human Plate Eight Gates Rotation
+        let xunZhiIdx = ZHI.indexOf(xunObj.head.charAt(1));
+        let hoursPassed = (hZIdx - xunZhiIdx + 12) % 12;
+        
+        let zhishiDestP = isYang ? ((xunPalace - 1 + hoursPassed) % 9 + 1) : ((xunPalace - 1 - hoursPassed + 18) % 9 + 1);
+        if (zhishiDestP === 5) zhishiDestP = 2;
+
+        let gateOrigRingIdx = RING.indexOf(xunPalace === 5 ? 2 : xunPalace);
+        let gateDestRingIdx = RING.indexOf(zhishiDestP);
+        let gateStep = (gateDestRingIdx - gateOrigRingIdx + 8) % 8;
+
+        let gateMap = {};
+        for (let i = 0; i < 8; i++) {
+            let currP = RING[(i + gateStep) % 8];
+            let origP = RING[i];
+            gateMap[currP] = PALACES[origP].gate;
+        }
+        gateMap[5] = '';
+
+        // 6. Eight Deities Rotation
+        let godMap = {};
+        for (let i = 0; i < 8; i++) {
+            let currP = isYang ? RING[(starDestRingIdx + i) % 8] : RING[(starDestRingIdx - i + 8) % 8];
+            godMap[currP] = RING_GODS[i];
+        }
+        godMap[5] = '';
+
+        // 7. Xun Kong (Void)
+        const KONG_MAP = {
+            '甲子': [1, 8], '甲戌': [7, 2], '甲申': [9, 2],
+            '甲午': [4, 9], '甲辰': [3, 4], '甲寅': [1, 8]
+        };
+        let kongPalaces = KONG_MAP[xunObj.head] || [];
+
+        // 8. Identify Owner (Day Stem) and Lost Item (Hour Stem)
+        let dayGan = gzDay.charAt(0);
+        let ownerPalace = null;
+        let itemPalace = null;
+        let gridData = {};
+
+        DISPLAY_GRID.forEach(p => {
+            gridData[p] = {
+                id: p,
+                name: PALACES[p].name,
+                dir: PALACES[p].dir,
+                wx: PALACES[p].wx,
+                dipan: dipan[p],
+                tianpan: tianpan[p] || '',
+                star: starMap[p] || '',
+                gate: gateMap[p] || '',
+                god: godMap[p] || '',
+                isKong: kongPalaces.includes(p),
+                isOwner: false,
+                isItem: false
+            };
+            if (tianpan[p] && tianpan[p].includes(dayGan) && !ownerPalace) {
+                gridData[p].isOwner = true;
+                ownerPalace = gridData[p];
+            }
+            if (tianpan[p] && tianpan[p].includes(hourGanFull.charAt(0)) && !itemPalace) {
+                gridData[p].isItem = true;
+                itemPalace = gridData[p];
+            }
+        });
+
+        if (!ownerPalace) { ownerPalace = gridData[targetPalace]; gridData[targetPalace].isOwner = true; }
+        if (!itemPalace) { itemPalace = gridData[targetPalace]; gridData[targetPalace].isItem = true; }
+
+        renderPan(gridData, gzYear, gzMonth, gzDay, gzHour, isYang, juNum, jieqi);
+        renderLostItem(ownerPalace, itemPalace, isYang);
+    }
+
+    function renderPan(grid, y, m, d, h, isYang, ju, jq) {
+        document.getElementById('resultArea').style.display = 'block';
+        document.getElementById('panHeader').innerHTML = `
+            <span><b>Pillars:</b> ${y} | ${m} | ${d} | ${h}</span>
+            <span><b>Structure:</b> ${isYang ? 'Yang' : 'Yin'} Dun Ju ${ju} (${jq})</span>
+        `;
+        const container = document.getElementById('gridContainer');
+        container.innerHTML = '';
+
+        DISPLAY_GRID.forEach(pid => {
+            const data = grid[pid];
+            container.innerHTML += `
+                <div class="palace ${data.isOwner || data.isItem ? 'highlight' : ''}">
+                    ${data.isKong ? '<span class="kong-badge">VOID</span>' : ''}
+                    <div class="palace-title">
+                        <span>${data.name}</span>
+                        <span>${data.isOwner ? '<span class="tag-user">OWNER</span>' : ''} ${data.isItem ? '<span class="tag-item">ITEM</span>' : ''}</span>
+                    </div>
+                    <div class="palace-body">
+                        <span class="tag-shen">${data.god}</span>
+                        <span class="tag-xing">${data.star}</span>
+                        <span class="tag-men">${data.gate}</span>
+                    </div>
+                    <div class="palace-footer">
+                        <span>Sky: ${data.tianpan}</span>
+                        <span>Grnd: ${data.dipan}</span>
+                    </div>
+                </div>
+            `;
+        });
+    }
+
+    function renderLostItem(owner, item, isYang) {
+        const result = document.getElementById('analysisResult');
+
+        // 1. Location (Inner vs Outer Plate)
+        const yangInner = [1, 8, 3, 4];
+        const yinInner = [9, 2, 7, 6];
+        const innerList = isYang ? yangInner : yinInner;
+
+        const ownerIn = innerList.includes(owner.id);
+        const itemIn = innerList.includes(item.id);
+
+        let loc = '';
+        if (ownerIn && itemIn) {
+            loc = '<b>【Inside Home / Immediate Vicinity】</b> Both Owner and Item are in the Inner Plate. The item has not traveled far and is likely in the house or nearby personal space.';
+        } else if (!ownerIn && !itemIn) {
+            loc = '<b>【Outdoors / Distant Place】</b> Both Owner and Item are in the Outer Plate. The item was dropped outside, in public transit, or at a distant venue.';
+        } else if (ownerIn && !itemIn) {
+            loc = '<b>【Lost Outside】</b> Owner is in the Inner Plate, but Item is in the Outer Plate. It was left or lost while traveling outdoors.';
+        } else {
+            loc = '<b>【Forgotten at Home】</b> Item is in the Inner Plate, while Owner is in the Outer Plate. You went out and inadvertently left the item back at home.';
+        }
+
+        // 2. Can it be found?
+        let find = '';
+        if (owner.id === item.id) {
+            find = '<span style="color:var(--green)">【Definitely Retrievable】</span> Owner and Item share the same palace. The object is not genuinely lost, merely obscured, and will appear soon.';
+        } else if (item.isKong) {
+            find = '<span style="color:var(--red)">【Extremely Difficult / Fallen into Void】</span> The item palace is in Void (Kongwang). It is trapped in a narrow gap, deeply hidden, damaged, or unrecoverable.';
+        } else {
+            const rel = checkWuxing(item.wx, owner.wx);
+            if (rel === 'generates') {
+                find = '<span style="color:var(--green)">【Easily Found】</span> The Item Palace generates the Owner Palace. The item comes looking for the person; highly likely to be recovered.';
+            } else if (rel === 'clashes') {
+                find = '<span style="color:var(--red)">【Great Resistance / Difficult】</span> The Item Palace clashes with the Owner Palace. Searching will be met with complications and blockages.';
+            } else {
+                find = '【Neutral / Possible】 Elements are in harmony. With patience and thorough searching, it can be located.';
+            }
+        }
+
+        // 3. Theft & Suspect Profiling
+        let theft = 'No evidence of theft. Simply misplaced or forgotten.';
+        if (item.god && item.god.includes('Tortoise')) {
+            const yangStars = ['Tianpeng', 'Tianren', 'Tianchong', 'Tianfu'];
+            const gender = yangStars.some(s => item.star.includes(s)) ? 'Male' : 'Female';
+            theft = `<span style="color:var(--red)">【Suspected Stolen or Taken by Someone】</span> The item is accompanied by the Black Tortoise (玄武).<br>Suspect Profile: Leaning <b>${gender}</b>. Check recent interactions or passersby.`;
+        }
+
+        result.innerHTML = `
+            <div class="result-item"><div class="result-label">Location Space:</div><div class="result-value">${loc}</div></div>
+            <div class="result-item"><div class="result-label">Recovery Outlook:</div><div class="result-value">${find}</div></div>
+            <div class="result-item"><div class="result-label">Direction / Sector:</div><div class="result-value"><b>【${item.dir}】</b> (${item.name} · ${item.gate}).</div></div>
+            <div class="result-item"><div class="result-label">Theft Check:</div><div class="result-value">${theft}</div></div>
+            <div class="result-item"><div class="result-label">Timing (Ying Qi):</div><div class="result-value">${item.isKong ? 'Item is in Void. Look for the day/hour that fills (Tian Shi) or clashes (Chong) the Void branch.' : 'Expected when the Hour stem generates the Day stem, or during key clash/harmonization hours.'}</div></div>
+        `;
+    }
+
+    function checkWuxing(from, to) {
+        if (from === to) return 'equal';
+        const sheng = { 'Wood':'Fire', 'Fire':'Earth', 'Earth':'Metal', 'Metal':'Water', 'Water':'Wood' };
+        const ke = { 'Wood':'Earth', 'Earth':'Water', 'Water':'Fire', 'Fire':'Metal', 'Metal':'Wood' };
+        if (sheng[from] === to) return 'generates';
+        if (ke[from] === to) return 'clashes';
+        return 'other';
+    }
+</script>
+
+</body>
+</html>
